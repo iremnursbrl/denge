@@ -7,6 +7,7 @@ import 'ui.dart';
 const oncelikler = ['Düşük', 'Orta', 'Yüksek'];
 const durumlar = ['Yapılacak', 'Devam ediyor', 'Bitti'];
 const okulTurleri = ['Ödev', 'Sınav', 'Proje', 'Sunum'];
+const tekrarlar = ['Yok', 'Her gün', 'Her hafta', 'Her ay'];
 
 /// Görevleri sıralar: önce gecikenler, sonra son tarih, sonra öncelik.
 int taskOrder(Map<String, dynamic> a, Map<String, dynamic> b) {
@@ -34,6 +35,7 @@ Future<void> editTask(BuildContext context, String cat,
   if (t == null) {
     init['priority'] = 'Orta';
     init['status'] = 'Yapılacak';
+    init['repeat'] = 'Yok';
   }
   final r = await showForm(context,
       title: t == null ? 'Yeni görev' : 'Görevi düzenle',
@@ -46,12 +48,14 @@ Future<void> editTask(BuildContext context, String cat,
               F('priority', 'Öncelik', type: 'choice', options: oncelikler),
               F('status', 'Durum', type: 'choice', options: durumlar),
               F('due', 'Son tarih', type: 'date'),
+              F('repeat', 'Tekrar', type: 'choice', options: tekrarlar),
             ]
           : [
               const F('title', 'Başlık', required: true),
               F('course', 'Ders', type: 'choice', options: courses),
               const F('type', 'Tür', type: 'choice', options: okulTurleri),
               const F('due', 'Tarih', type: 'date'),
+              const F('repeat', 'Tekrar', type: 'choice', options: tekrarlar),
               const F('desc', 'Not', type: 'multiline'),
             ]);
   if (r == null) return;
@@ -85,6 +89,7 @@ class TaskTile extends StatelessWidget {
       if (cat == 'is') '${oncelikler[(t['priority'] ?? 1) as int]} öncelik',
       if (cat == 'is' && t['status'] == 1) 'Devam ediyor',
       if (t['due'] != null) '${trShort(t['due'])} (${kalanGun(t['due'])})',
+      if (t['repeat'] != null && t['repeat'] != 'Yok') '↻ ${t['repeat']}',
     ];
     return Dismissible(
       key: ValueKey(t['id']),
@@ -98,7 +103,7 @@ class TaskTile extends StatelessWidget {
       child: ListTile(
         leading: Checkbox(
           value: done,
-          onChanged: (v) => store.upsert({...t, 'status': v == true ? 2 : 0}),
+          onChanged: (v) => store.setTaskDone(t, v == true),
         ),
         title: Text(t['title'],
             style: TextStyle(
@@ -242,7 +247,16 @@ class _TaskScreenState extends State<TaskScreen> {
               Empty(courses.isEmpty
                   ? 'Önce sağ üstten derslerini ekle, sonra + ile ödev ya da sınav gir.'
                   : 'Kayıt yok. + ile ödev, sınav ya da proje ekle.'),
-            for (final t in shown) TaskTile(t),
+            for (final t in shown.where((t) => t['status'] != 2)) TaskTile(t),
+            // Bitenler listeyi kalabalıklaştırmasın diye kapalı bir başlık altında durur.
+            if (shown.any((t) => t['status'] == 2))
+              ExpansionTile(
+                title: Text(
+                    'Tamamlananlar (${shown.where((t) => t['status'] == 2).length})'),
+                children: [
+                  for (final t in shown.where((t) => t['status'] == 2)) TaskTile(t)
+                ],
+              ),
           ]);
         },
       ),

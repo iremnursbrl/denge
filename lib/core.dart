@@ -56,7 +56,29 @@ const categories = [
   Category('ogrenme', 'Öğrenme', 'Haftalık konu ve yabancı dil',
       Icons.lightbulb_outline, Color(0xFFB8922B)),
 ];
-Category catOf(String id) => categories.firstWhere((c) => c.id == id);
+
+/// Özel kategorilerde seçilebilen ikonlar ve renkler.
+const catIcons = [
+  Icons.star_outline, Icons.favorite_border, Icons.home_outlined,
+  Icons.family_restroom, Icons.savings_outlined, Icons.pets,
+  Icons.brush_outlined, Icons.music_note_outlined, Icons.spa_outlined,
+  Icons.volunteer_activism_outlined,
+];
+const catIconNames = [
+  'Yıldız', 'Kalp', 'Ev', 'Aile', 'Birikim', 'Evcil hayvan', 'Sanat', 'Müzik',
+  'Bakım', 'Gönüllülük'
+];
+const catColors = [
+  Color(0xFF00897B), Color(0xFF5E60CE), Color(0xFFE5484D), Color(0xFF2B8A3E),
+  Color(0xFF1C7ED6), Color(0xFFAE3EC9), Color(0xFFE67700), Color(0xFF495057),
+];
+const catColorNames = [
+  'Turkuaz', 'Mor', 'Kırmızı', 'Yeşil', 'Mavi', 'Eflatun', 'Turuncu', 'Gri'
+];
+
+/// Sabit ya da kullanıcının eklediği kategoriyi kimliğinden bulur.
+Category catOf(String id) =>
+    store.allCats.firstWhere((c) => c.id == id, orElse: () => categories.first);
 
 const namazlar = ['Sabah', 'Öğle', 'İkindi', 'Akşam', 'Yatsı'];
 const kuranSayfa = 604;
@@ -111,6 +133,8 @@ class Store extends ChangeNotifier {
     'lang': 'İngilizce',
     'langGoal': 20,
     'wordGoal': 20,
+    'city': 'İstanbul',
+    'theme': 0,
   };
 
   Future<void> load() async {
@@ -136,6 +160,8 @@ class Store extends ChangeNotifier {
     await _rollover();
     loaded = true;
     notifyListeners();
+    // Namaz vakitleri arka planda yüklenir; gelince ekran yenilenir.
+    loadPrayerTimes().then((_) => notifyListeners());
   }
 
   /// Geçen günlerde işaretlenmeyen namazları kaza sayacına ekler.
@@ -295,89 +321,262 @@ class Store extends ChangeNotifier {
   }
 
   // ----- Haftalık denge puanı (0..1), veri yoksa null -----
-  /// Haftanın bugüne kadarki günleri. Hesap bu hafta açıldıysa açıldığı
-  /// günden başlar; böylece yeni kullanıcı geçmiş günler için ceza almaz.
-  List<DateTime> get weekDaysSoFar {
-    var s = weekStart(today);
-    final start = settings['startDate'] as String?;
-    if (start != null && parseDk(start).isAfter(s)) s = parseDk(start);
-    if (s.isAfter(today)) s = today;
-    return [for (var d = s; !d.isAfter(today); d = addDays(d, 1)) d];
+  DateTime get _start {
+    final s = settings['startDate'] as String?;
+    return s == null ? DateTime(2000) : parseDk(s);
   }
 
-  bool _inWeek(String? key) {
+  /// Verilen haftanın hesaba katılan günleri. Bu hafta için bugüne kadar olan
+  /// günler alınır; hesap açılmadan önceki günler sayılmaz.
+  List<DateTime> weekDays(DateTime ws) => [
+        for (var d = ws; d.isBefore(addDays(ws, 7)); d = addDays(d, 1))
+          if (!d.isAfter(today) && !d.isBefore(_start)) d
+      ];
+  List<DateTime> get weekDaysSoFar {
+    final l = weekDays(weekStart(today));
+    return l.isEmpty ? [today] : l;
+  }
+
+  bool _inWeekOf(String? key, DateTime ws) {
     if (key == null) return false;
     final d = parseDk(key);
-    final s = weekStart(today);
-    return !d.isBefore(s) && d.isBefore(addDays(s, 7));
+    return !d.isBefore(ws) && d.isBefore(addDays(ws, 7));
   }
 
-  int get exerciseDays => of('exercise')
-      .where((e) => _inWeek(e['date']))
+  int exerciseDaysOf(DateTime ws) => of('exercise')
+      .where((e) => _inWeekOf(e['date'], ws))
       .map((e) => e['date'])
       .toSet()
       .length;
+  int get exerciseDays => exerciseDaysOf(weekStart(today));
 
   int get cultureDays =>
       weekDaysSoFar.where((d) => day(d)['culture'] == true).length;
 
-  double? score(String cat) {
-    final wd = weekDaysSoFar;
+  double? score(String cat, {DateTime? week}) {
+    final ws = week ?? weekStart(today);
+    final wd = weekDays(ws);
+    if (wd.isEmpty) return null;
     double cap(num v) => v > 1 ? 1.0 : v.toDouble();
+    double avg(double Function(DateTime) f) =>
+        wd.map(f).reduce((a, b) => a + b) / wd.length;
     switch (cat) {
       case 'ibadet':
-        return wd.map(ibadetRatio).reduce((a, b) => a + b) / wd.length;
+        return avg(ibadetRatio);
       case 'is':
       case 'okul':
         final t = of('task')
-            .where((t) => t['cat'] == cat && _inWeek(t['due']))
+            .where((t) => t['cat'] == cat && _inWeekOf(t['due'], ws))
             .toList();
         if (t.isEmpty) return null;
         return t.where((e) => e['status'] == 2).length / t.length;
       case 'spor':
-        final water = wd
-                .map((d) => cap(dayInt(d, 'water') / geti('waterGoal')))
-                .reduce((a, b) => a + b) /
-            wd.length;
-        return 0.7 * cap(exerciseDays / geti('exerciseGoal')) + 0.3 * water;
+        final water = avg((d) => cap(dayInt(d, 'water') / geti('waterGoal')));
+        return 0.7 * cap(exerciseDaysOf(ws) / geti('exerciseGoal')) + 0.3 * water;
       case 'kultur':
-        return cap(cultureDays / geti('cultureGoal'));
+        return cap(wd.where((d) => day(d)['culture'] == true).length /
+            geti('cultureGoal'));
       case 'ogrenme':
         final lang = wd
                 .where((d) => dayInt(d, 'lang') >= geti('langGoal'))
                 .length /
             wd.length;
-        final closedThisWeek = of('topic')
-            .any((t) => t['closed'] == true && t['week'] == dk(weekStart(today)));
-        final t = currentTopic;
-        final topic = closedThisWeek ? 1.0 : (t == null ? 0.0 : topicProgress(t));
+        final topics = of('topic').where((t) => t['week'] == dk(ws)).toList();
+        final topic = topics.isEmpty
+            ? 0.0
+            : topics
+                .map((t) => t['closed'] == true ? 1.0 : topicProgress(t))
+                .reduce((a, b) => a > b ? a : b);
         return 0.5 * topic + 0.5 * lang;
     }
-    return null;
+    return customScore(cat, ws, wd);
+  }
+
+  /// Bütün kategorilerin o haftaki ortalaması (puanı olmayanlar hariç).
+  double? overall({DateTime? week}) {
+    final l = [
+      for (final c in allCats)
+        if (score(c.id, week: week) != null) score(c.id, week: week)!
+    ];
+    return l.isEmpty ? null : l.reduce((a, b) => a + b) / l.length;
   }
 
   /// Bu hafta en az ilgilenilen (puanı %60'ın altındaki) en fazla iki kategori.
   List<Category> get neglected {
+    // Hesabın açıldığı gün henüz veri olmadığı için uyarı gösterilmez.
+    if (settings['startDate'] == dk(today)) return [];
     final l = [
-      for (final c in categories)
+      for (final c in allCats)
         if ((score(c.id) ?? 1) < 0.6) c
     ];
     l.sort((a, b) => score(a.id)!.compareTo(score(b.id)!));
     return l.take(2).toList();
   }
 
-  /// Bugün ekranındaki genel ilerleme oranı.
-  double get todayProgress {
-    final tasks = todayTasks;
+  // ----- Özel kategoriler -----
+  List<Category> get allCats => [
+        ...categories,
+        for (final c in of('category'))
+          Category(
+              c['id'],
+              c['name'],
+              'Özel kategori',
+              catIcons[((c['icon'] ?? 0) as int) % catIcons.length],
+              catColors[((c['color'] ?? 0) as int) % catColors.length]),
+      ];
+
+  List<Map<String, dynamic>> citems(String catId) =>
+      of('citem').where((i) => i['catId'] == catId).toList();
+
+  int cValue(DateTime d, String itemId) =>
+      ((day(d)['c'] as Map?)?[itemId] ?? 0) as int;
+
+  Future<void> setCValue(String itemId, int v) async {
+    final m = Map<String, dynamic>.from(day(today)['c'] as Map? ?? {});
+    m[itemId] = v < 0 ? 0 : v;
+    await _setDay(today, 'c', m);
+  }
+
+  double? customScore(String catId, DateTime ws, List<DateTime> wd) {
+    final items = citems(catId);
+    final daily = items.where((i) => i['type'] != 'Görev').toList();
+    final tasks = items
+        .where((i) => i['type'] == 'Görev' && _inWeekOf(i['due'], ws))
+        .toList();
+    final parts = <double>[];
+    if (daily.isNotEmpty) {
+      var sum = 0.0;
+      for (final d in wd) {
+        sum += daily
+                .where((i) => cValue(d, i['id']) >= ((i['target'] ?? 1) as int))
+                .length /
+            daily.length;
+      }
+      parts.add(sum / wd.length);
+    }
+    if (tasks.isNotEmpty) {
+      parts.add(tasks.where((t) => t['done'] == true).length / tasks.length);
+    }
+    return parts.isEmpty ? null : parts.reduce((a, b) => a + b) / parts.length;
+  }
+
+  Future<void> removeCategory(String catId) async {
+    for (final i in citems(catId)) {
+      await remove(i['id']);
+    }
+    await remove(catId);
+  }
+
+  // ----- Seriler: bir koşulun kaç gündür üst üste sağlandığı -----
+  int streak(bool Function(DateTime) ok) {
+    var n = 0;
+    var d = today;
+    if (!ok(d)) d = addDays(d, -1); // bugün henüz bitmediği için seriyi bozmaz
+    while (ok(d) && n < 3650) {
+      n++;
+      d = addDays(d, -1);
+    }
+    return n;
+  }
+
+  int get namazStreak => streak((d) => prayerCount(d) == namazlar.length);
+  int get quranStreak => streak((d) => dayInt(d, 'quran') >= geti('quranGoal'));
+  int get waterStreak => streak((d) => dayInt(d, 'water') >= geti('waterGoal'));
+  int get zikirStreak => streak((d) {
+        final z = of('zikir');
+        final m = day(d)['zikir'] as Map? ?? {};
+        return z.isNotEmpty &&
+            z.every((e) => ((m[e['id']] ?? 0) as int) >= (e['target'] as int));
+      });
+
+  // ----- Tekrarlayan görevler -----
+  /// Görevi bitirir. Tekrarlayan bir görevse bir sonraki tarih için yenisini açar.
+  Future<void> setTaskDone(Map<String, dynamic> t, bool done) async {
+    final was = t['status'] == 2;
+    await upsert({...t, 'status': done ? 2 : 0});
+    final rep = t['repeat'] as String?;
+    if (done && !was && rep != null && rep != 'Yok') {
+      final base = t['due'] == null ? today : parseDk(t['due']);
+      var next = switch (rep) {
+        'Her gün' => addDays(base, 1),
+        'Her hafta' => addDays(base, 7),
+        _ => DateTime(base.year, base.month + 1, base.day),
+      };
+      while (next.isBefore(today)) {
+        next = rep == 'Her gün'
+            ? addDays(next, 1)
+            : rep == 'Her hafta'
+                ? addDays(next, 7)
+                : DateTime(next.year, next.month + 1, next.day);
+      }
+      final copy = Map<String, dynamic>.from(t)
+        ..remove('id')
+        ..remove('created');
+      await upsert({...copy, 'status': 0, 'due': dk(next)});
+    }
+  }
+
+  // ----- Odak (pomodoro) kayıtları -----
+  int focusMinutes(DateTime d) => of('focus')
+      .where((f) => f['date'] == dk(d))
+      .fold(0, (s, f) => s + (f['minutes'] as int));
+
+  // ----- Namaz vakitleri -----
+  /// Bugünün vakitleri: {'Sabah': '06:49', 'Güneş': '08:21', ...}
+  Map<String, String> prayerTimes = {};
+  String? prayerError;
+
+  Future<void> loadPrayerTimes({bool force = false}) async {
+    final cache = settings['pt'] as Map?;
+    final city = settings['city'] as String;
+    if (!force &&
+        cache != null &&
+        cache['date'] == dk(today) &&
+        cache['city'] == city) {
+      prayerTimes = Map<String, String>.from(cache['times'] as Map);
+      return;
+    }
+    try {
+      prayerTimes = await prayerFetcher(city, today);
+      prayerError = null;
+      await setSetting(
+          'pt', {'date': dk(today), 'city': city, 'times': prayerTimes});
+    } catch (e) {
+      prayerError = '$e';
+      notifyListeners();
+    }
+  }
+
+  /// Sıradaki namaz vakti ve o vakte kalan süre; vakitler yoksa null.
+  ({String name, String time, Duration left})? get nextPrayer {
+    if (prayerTimes.isEmpty) return null;
+    final now = DateTime.now();
+    for (final n in namazlar) {
+      final t = prayerTimes[n];
+      if (t == null) continue;
+      final p = t.split(':');
+      final at = DateTime(now.year, now.month, now.day, int.parse(p[0]), int.parse(p[1]));
+      if (at.isAfter(now)) return (name: n, time: t, left: at.difference(now));
+    }
+    return null;
+  }
+
+  /// Bir günün genel ilerleme oranı (Bugün ekranındaki halka ve gün kartları).
+  double dayProgress(DateTime d) {
+    final tasks = d == today
+        ? todayTasks
+        : of('task').where((t) => t['due'] == dk(d)).toList();
     var total = 2.0 + tasks.length, done = 0.0;
     done += tasks.where((t) => t['status'] == 2).length;
-    if (dayInt(today, 'water') >= geti('waterGoal')) done++;
-    if (dayInt(today, 'lang') >= geti('langGoal')) done++;
+    if (dayInt(d, 'water') >= geti('waterGoal')) done++;
+    if (dayInt(d, 'lang') >= geti('langGoal')) done++;
     final units = namazlar.length + of('zikir').length + 2;
     total += units;
-    done += ibadetRatio(today) * units;
+    done += ibadetRatio(d) * units;
     return done / total;
   }
+
+  double get todayProgress => dayProgress(today);
 
   /// Bugün son tarihli ya da gecikmiş, bitmemiş görevler ile bugün bitenler.
   List<Map<String, dynamic>> get todayTasks => of('task').where((t) {
@@ -390,3 +589,8 @@ class Store extends ChangeNotifier {
 
 /// Giriş yapan kullanıcının deposu. Girişten sonra main.dart içinde atanır.
 late Store store;
+
+/// Namaz vakitlerini getiren fonksiyon. main.dart içinde atanır: gerçek
+/// kullanımda internetten çeker, demo modunda sabit örnek vakitler döndürür.
+Future<Map<String, String>> Function(String city, DateTime day) prayerFetcher =
+    (city, day) async => {};

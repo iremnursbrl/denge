@@ -214,54 +214,225 @@ class Section extends StatelessWidget {
   }
 }
 
-/// Ortasında yüzde yazan ilerleme halkası.
+/// Ortasında yüzde yazan, değeri değişince animasyonla dolan ilerleme halkası.
 class Ring extends StatelessWidget {
-  const Ring(this.value, {super.key, this.size = 72, this.color, this.label});
+  const Ring(this.value,
+      {super.key, this.size = 72, this.color, this.label, this.onColor});
   final double value;
   final double size;
   final Color? color;
   final String? label;
+
+  /// Renkli bir zemin üzerinde kullanılırken yazı ve halka rengi.
+  final Color? onColor;
   @override
   Widget build(BuildContext context) {
-    final c = color ?? Theme.of(context).colorScheme.primary;
+    final c = onColor ?? color ?? Theme.of(context).colorScheme.primary;
+    final v = value.isNaN ? 0.0 : value.clamp(0, 1).toDouble();
     return SizedBox(
       width: size,
       height: size,
-      child: Stack(fit: StackFit.expand, children: [
-        CircularProgressIndicator(
-          value: value.clamp(0, 1).toDouble(),
-          strokeWidth: size / 9,
-          color: c,
-          backgroundColor: c.withValues(alpha: 0.15),
-          strokeCap: StrokeCap.round,
-        ),
-        Center(
-          child: Text(label ?? '%${(value.clamp(0, 1) * 100).round()}',
-              style: TextStyle(
-                  fontWeight: FontWeight.w700, fontSize: size / 4.2)),
-        ),
-      ]),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: v),
+        duration: const Duration(milliseconds: 700),
+        curve: Curves.easeOutCubic,
+        builder: (context, x, _) => Stack(fit: StackFit.expand, children: [
+          CircularProgressIndicator(
+            value: x,
+            strokeWidth: size / 9,
+            color: c,
+            backgroundColor: c.withValues(alpha: 0.18),
+            strokeCap: StrokeCap.round,
+          ),
+          Center(
+            child: Text(label ?? '%${(x * 100).round()}',
+                style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: size / 4.2,
+                    color: onColor)),
+          ),
+        ]),
+      ),
     );
   }
 }
 
-/// İnce ilerleme çubuğu.
+/// İnce, animasyonlu ilerleme çubuğu.
 class Bar extends StatelessWidget {
-  const Bar(this.value, {super.key, this.color});
+  const Bar(this.value, {super.key, this.color, this.height = 8});
   final double value;
   final Color? color;
+  final double height;
   @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: LinearProgressIndicator(
-          value: value.clamp(0, 1).toDouble(),
-          minHeight: 8,
-          color: color,
-          backgroundColor:
-              (color ?? Theme.of(context).colorScheme.primary).withValues(alpha: 0.15),
+  Widget build(BuildContext context) {
+    final c = color ?? Theme.of(context).colorScheme.primary;
+    final v = value.isNaN ? 0.0 : value.clamp(0, 1).toDouble();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(height),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: v),
+        duration: const Duration(milliseconds: 600),
+        curve: Curves.easeOutCubic,
+        builder: (context, x, _) => LinearProgressIndicator(
+          value: x,
+          minHeight: height,
+          color: c,
+          backgroundColor: c.withValues(alpha: 0.15),
         ),
+      ),
+    );
+  }
+}
+
+/// İçeriği aşağıdan hafifçe kayarak ve belirerek getirir. [index] büyüdükçe
+/// gecikme artar; böylece kartlar sırayla görünür.
+class Appear extends StatelessWidget {
+  const Appear({super.key, required this.child, this.index = 0});
+  final Widget child;
+  final int index;
+  @override
+  Widget build(BuildContext context) {
+    final delay = (index * 0.12).clamp(0.0, 0.6);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 650),
+      curve: Interval(delay, 1, curve: Curves.easeOutCubic),
+      builder: (context, t, c) => Opacity(
+        opacity: t,
+        child: Transform.translate(offset: Offset(0, 18 * (1 - t)), child: c),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Renkli, yuvarlak köşeli ikon kutusu (menülerde ve kutucuklarda).
+class IconBox extends StatelessWidget {
+  const IconBox(this.icon, this.color, {super.key, this.size = 44, this.filled = false});
+  final IconData icon;
+  final Color color;
+  final double size;
+  final bool filled;
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: filled ? color : color.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(size * 0.3),
+        ),
+        child: Icon(icon, color: filled ? Colors.white : color, size: size * 0.5),
       );
 }
+
+/// Renkli zeminli, dokunulabilir kutucuk ("Daha Fazla" ve Kategoriler ekranı).
+class Tile extends StatelessWidget {
+  const Tile(
+      {super.key,
+      required this.icon,
+      required this.color,
+      required this.title,
+      this.subtitle,
+      this.trailing,
+      required this.onTap});
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return Material(
+      color: Color.alphaBlend(
+          color.withValues(alpha: 0.13), Theme.of(context).colorScheme.surface),
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              IconBox(icon, color, filled: true),
+              const Spacer(),
+              ?trailing,
+            ]),
+            const Spacer(),
+            Text(title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+            if (subtitle != null)
+              Text(subtitle!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.bodySmall?.copyWith(color: color)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Ekranlar arası geçiş: yeni ekran sağdan hafifçe kayarak ve belirerek gelir.
+class SoftTransitions extends PageTransitionsBuilder {
+  const SoftTransitions();
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context,
+      Animation<double> animation, Animation<double> secondary, Widget child) {
+    final a = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+    return FadeTransition(
+      opacity: a,
+      child: SlideTransition(
+        position:
+            Tween(begin: const Offset(0.10, 0), end: Offset.zero).animate(a),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Açık ve koyu tema. Tek bir ana renkten türetilir.
+ThemeData appTheme(Brightness b) {
+  final dark = b == Brightness.dark;
+  var cs = ColorScheme.fromSeed(seedColor: const Color(0xFF4F46E5), brightness: b);
+  // Açık temada ana renk, türetilen soluk ton yerine canlı hâliyle kullanılır.
+  if (!dark) cs = cs.copyWith(primary: const Color(0xFF4F46E5));
+  return ThemeData(
+    colorScheme: cs,
+    scaffoldBackgroundColor: dark ? const Color(0xFF111318) : const Color(0xFFF3F4F8),
+    appBarTheme: AppBarTheme(
+      backgroundColor: dark ? const Color(0xFF111318) : const Color(0xFFF3F4F8),
+      surfaceTintColor: Colors.transparent,
+      centerTitle: true,
+      titleTextStyle: TextStyle(
+          fontSize: 20, fontWeight: FontWeight.w700, color: cs.onSurface),
+    ),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: dark ? const Color(0xFF1C1F26) : Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+    ),
+    inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: SoftTransitions(),
+      TargetPlatform.iOS: SoftTransitions(),
+      TargetPlatform.linux: SoftTransitions(),
+      TargetPlatform.macOS: SoftTransitions(),
+      TargetPlatform.windows: SoftTransitions(),
+    }),
+  );
+}
+
+/// Seçili tema (0 = sistem, 1 = açık, 2 = koyu). Ayarlardan değiştirilir.
+final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
+const themeNames = ['Sistem ayarı', 'Açık', 'Koyu'];
+
+void go(BuildContext context, Widget page) =>
+    Navigator.push(context, MaterialPageRoute(builder: (_) => page));
 
 class Empty extends StatelessWidget {
   const Empty(this.text, {super.key});
@@ -302,10 +473,13 @@ class CatScaffold extends StatelessWidget {
       floatingActionButton: fab,
     );
     if (tabs > 0) s = DefaultTabController(length: tabs, child: s);
+    final cs = ColorScheme.fromSeed(seedColor: c.color, brightness: base.brightness);
     return Theme(
       data: base.copyWith(
-          colorScheme: ColorScheme.fromSeed(
-              seedColor: c.color, brightness: base.brightness)),
+        colorScheme: cs,
+        appBarTheme: base.appBarTheme.copyWith(
+            titleTextStyle: base.appBarTheme.titleTextStyle?.copyWith(color: cs.onSurface)),
+      ),
       child: s,
     );
   }

@@ -21,26 +21,40 @@ Mağazalardaki takip uygulamaları genellikle tek bir alana odaklanır: biri öd
 
 Ana ekranlar:
 
-- **Bugün:** tüm kategorilerden günün işleri, günlük ilerleme ve "bu hafta ihmal ettiklerin" kartı
-- **Kategoriler:** her kategorinin haftalık puanı
-- **Denge:** kategori puanlarının karşılaştırması, en düşük iki alanın vurgulanması
-- **Profil:** ad, hedefler, çıkış
+- **Bugün:** yana kaydırılan gün kartları (son 7 gün), sıradaki namaz vakti, "bu hafta ihmal ettiklerin" kartı ve günün işleri
+- **Kategoriler:** her kategorinin haftalık puanı; kullanıcı kendi kategorisini ekleyebilir
+- **Takvim:** aylık görünüm; görev, etkinlik ve egzersizler günlere nokta olarak düşer
+- **Denge:** kategori puanları, son 6 haftanın grafiği ve seriler
+- **Daha Fazla:** odak zamanlayıcı, namaz vakitleri, hedefler, şehir, açık/koyu tema
+
+Ek özellikler:
+
+- Şehre göre günlük namaz vakitleri (Aladhan servisi, Diyanet yöntemi)
+- Tekrarlayan görevler (her gün, her hafta, her ay)
+- Odak zamanlayıcı: tutulan süre seçilen kategoriye yazılır
+- Özel kategoriler: günlük kontrol, sayaç ve görev eklenebilir
+- Ekranlar arası geçiş ve ilerleme animasyonları, yan menü
 
 ## Kullanılan teknolojiler
 
 - **Flutter / Dart:** arayüz ve uygulama mantığı
 - **Firebase Authentication:** e-posta ve şifre ile giriş
 - **Cloud Firestore:** NoSQL bulut veritabanı
+- **http paketi ve Aladhan API:** namaz vakitleri
 
 ## Kod yapısı
 
 ```
 lib/
-  main.dart             Başlangıç, giriş ekranı, dört ana sekme
-  core.dart             Tarih yardımcıları, kategoriler, Store (uygulama durumu), puan hesapları
+  main.dart             Başlangıç, giriş ekranı, alt gezinme çubuğu ve yan menü
+  core.dart             Tarih yardımcıları, kategoriler, Store (uygulama durumu), puan ve seri hesapları
   backends.dart         Firebase ve demo (bellek içi) veri katmanları
   firebase_options.dart Firebase proje ayarları
-  ui.dart               Ortak form penceresi ve bileşenler
+  prayer.dart           Namaz vakitlerinin internetten alınması
+  ui.dart               Tema, animasyonlu bileşenler, ortak form penceresi
+  home.dart             Bugün, Kategoriler, Denge ve Daha Fazla sekmeleri
+  extras.dart           Takvim, odak zamanlayıcı, namaz vakitleri ekranı
+  custom.dart           Kullanıcının oluşturduğu özel kategoriler
   ibadet.dart           İbadet ekranı ve zikir sayacı
   tasks.dart            İş ve Okul ekranları
   spor.dart             Spor ve Sağlık ekranı
@@ -75,3 +89,4 @@ Puanlar pazartesiden bugüne kadar olan kayıtlardan hesaplanır.
 - **Spor ve Sağlık:** egzersiz gün hedefi (%70) ve su hedefi (%30)
 - **Kültür ve Hobi:** vakit ayrılan gün sayısı / haftalık hedef
 - **Öğrenme:** haftanın konusunun ilerlemesi (%50) ve dil hedefinin tutturulduğu günler (%50)
+- **Özel kategori:** günlük öğelerin tamamlanma oranı ile o haftaki görevlerin tamamlanma oranının ortalaması

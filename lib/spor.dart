@@ -98,10 +98,10 @@ class SporScreen extends StatelessWidget {
                   const SizedBox(height: 10),
                   Bar(water / wGoal),
                 ])),
-            Section('Egzersiz kayıtları',
+            Section('Son egzersizler',
                 child: Column(children: [
                   if (all.isEmpty) const Empty('Henüz kayıt yok. + ile ekle.'),
-                  for (final e in all)
+                  for (final e in all.take(8))
                     ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,

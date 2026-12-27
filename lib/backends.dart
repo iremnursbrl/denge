@@ -136,7 +136,7 @@ class MemoryBackend implements Backend {
       'quranPage': 212,
       'kaza': 3,
       'lastRollover': dk(t),
-      'startDate': dk(ws),
+      'startDate': dk(addDays(ws, -35)),
     };
     for (final z in ['Sübhanallah', 'Elhamdülillah', 'Allahu Ekber']) {
       _add({'kind': 'zikir', 'name': z, 'target': 33});
@@ -173,12 +173,54 @@ class MemoryBackend implements Backend {
     for (final i in items.values.where((e) => e['kind'] == 'word')) {
       i['created'] = dk(t);
     }
+    _add({'kind': 'task', 'cat': 'is', 'title': 'Haftalık durum toplantısı notu', 'priority': 1, 'due': d(1), 'status': 0, 'repeat': 'Her hafta'});
+    _add({'kind': 'focus', 'cat': 'okul', 'minutes': 25, 'date': dk(t), 'label': 'Final projesi raporu'});
+    _add({'kind': 'focus', 'cat': 'is', 'minutes': 45, 'date': dk(ws), 'label': 'Üretim raporu'});
+    _add({'kind': 'category', 'name': 'Aile', 'icon': 3, 'color': 2});
+    final aile = 'd${items.length - 1}';
+    _add({'kind': 'citem', 'catId': aile, 'type': 'Günlük kontrol', 'title': 'Annemi aradım', 'target': 1});
+    final ara = 'd${items.length - 1}';
+    _add({'kind': 'citem', 'catId': aile, 'type': 'Görev', 'title': 'Kardeşimin doğum günü hediyesi', 'due': d(4)});
+    // Geçmiş beş hafta: grafik ve seriler dolu görünsün diye örnek günler.
+    for (var k = 35; k >= 1; k--) {
+      final day = addDays(ws, -k);
+      final w = (k - 1) ~/ 7; // 0 = geçen hafta
+      final good = (k + w) % (w + 3) != 0;
+      days[dk(day)] = {
+        'prayers': {
+          for (final (i, n) in namazlar.indexed)
+            if (good || i < 3) n: true
+        },
+        'zikir': {'d0': 33, 'd1': good ? 33 : 10, 'd2': good ? 33 : 0},
+        'quran': good ? 2 : 1,
+        'hadis': good,
+        'water': good ? 8 : 4 + w,
+        'lang': (k % 3 == 0) ? 5 : 20,
+        'culture': k % (2 + w % 2) == 0,
+        'c': {ara: k % 2},
+      };
+      if (k % (3 + w % 2) == 0) {
+        _add({'kind': 'exercise', 'type': k % 2 == 0 ? 'Yürüyüş' : 'Pilates', 'minutes': 30 + w * 5, 'date': dk(day)});
+      }
+      if (k % 4 == 1) {
+        _add({'kind': 'task', 'cat': 'is', 'title': 'Haftalık rapor', 'priority': 1, 'due': dk(day), 'status': 2});
+        _add({'kind': 'task', 'cat': 'okul', 'title': 'Ödev teslimi', 'course': 'Derin Öğrenme', 'type': 'Ödev', 'due': dk(day), 'status': 2});
+      }
+    }
+    for (var w = 1; w <= 5; w++) {
+      _add({
+        'kind': 'topic', 'title': ['Git ve GitHub', 'Excel pivot tablo', 'Temel SQL', 'Zaman yönetimi', 'Sunum teknikleri'][w - 1],
+        'week': dk(addDays(ws, -7 * w)), 'closed': w != 3, 'learned': 'Temel kavramları öğrendim.', 'rating': 4,
+        'resources': [{'name': 'Kaynak', 'type': 'Video', 'link': '', 'done': true}, {'name': 'Kaynak 2', 'type': 'Makale', 'link': '', 'done': w != 3}],
+      });
+    }
     // Haftanın önceki günleri
     for (var day = ws; day.isBefore(t); day = addDays(day, 1)) {
       days[dk(day)] = {
         'prayers': {for (final n in namazlar) n: true},
         'zikir': {'d0': 33, 'd1': 33, 'd2': 20},
         'quran': 2, 'hadis': true, 'water': 6, 'lang': 20, 'culture': day == ws,
+        'c': {ara: 1},
       };
     }
     days[dk(t)] = {

@@ -1,17 +1,15 @@
 // Denge - hayatın tüm alanlarını tek yerden takip eden uygulama.
-// Bu dosya: uygulamanın başlangıcı, giriş ekranı ve dört ana sekme
-// (Bugün, Kategoriler, Denge, Profil).
+// Bu dosya: uygulamanın başlangıcı, giriş ekranı ve ana iskelet
+// (alt gezinme çubuğu ve yan menü).
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'backends.dart';
 import 'core.dart';
+import 'extras.dart';
 import 'firebase_options.dart';
-import 'ibadet.dart';
-import 'kultur.dart';
-import 'ogrenme.dart';
-import 'spor.dart';
-import 'tasks.dart';
+import 'home.dart';
+import 'prayer.dart';
 import 'ui.dart';
 
 late Auth auth;
@@ -26,8 +24,10 @@ Future<void> main() async {
   if (firebaseConfigured) {
     await Firebase.initializeApp(options: firebaseOptions);
     auth = FirebaseAuthService();
+    prayerFetcher = fetchPrayerTimes;
   } else {
     auth = DemoAuth();
+    prayerFetcher = samplePrayerTimes;
   }
   runApp(const DengeApp());
 }
@@ -36,18 +36,19 @@ class DengeApp extends StatelessWidget {
   const DengeApp({super.key});
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Denge',
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('tr'),
-      supportedLocales: const [Locale('tr')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2E7D6B)),
-        inputDecorationTheme:
-            const InputDecorationTheme(border: OutlineInputBorder()),
+    return ValueListenableBuilder(
+      valueListenable: themeMode,
+      builder: (context, mode, _) => MaterialApp(
+        title: 'Denge',
+        debugShowCheckedModeBanner: false,
+        locale: const Locale('tr'),
+        supportedLocales: const [Locale('tr')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: appTheme(Brightness.light),
+        darkTheme: appTheme(Brightness.dark),
+        themeMode: mode,
+        home: const AuthGate(),
       ),
-      home: const AuthGate(),
     );
   }
 }
@@ -91,6 +92,7 @@ class _AuthGateState extends State<AuthGate> {
       pendingName = null;
       await s.load();
       store = s;
+      themeMode.value = ThemeMode.values[s.geti('theme').clamp(0, 2)];
       if (mounted) setState(() => loadedUid = uid);
     } catch (e) {
       if (mounted) setState(() => error = e);
@@ -257,17 +259,6 @@ class _LoginScreenState extends State<LoginScreen> {
 }
 
 // ======================= Ana iskelet =======================
-void openCategory(BuildContext context, String id) {
-  final Widget page = switch (id) {
-    'ibadet' => const IbadetScreen(),
-    'is' || 'okul' => TaskScreen(id),
-    'spor' => const SporScreen(),
-    'kultur' => const KulturScreen(),
-    _ => const OgrenmeScreen(),
-  };
-  Navigator.push(context, MaterialPageRoute(builder: (_) => page));
-}
-
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
   @override
@@ -276,356 +267,139 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int tab = 0;
+
   @override
   Widget build(BuildContext context) {
-    const titles = ['Bugün', 'Kategoriler', 'Denge', 'Profil'];
+    const titles = ['Denge', 'Kategoriler', 'Takvim', 'Denge puanı', 'Daha Fazla'];
     return ListenableBuilder(
       listenable: store,
-      builder: (context, _) => Scaffold(
-        appBar: AppBar(title: Text(titles[tab])),
-        body: const [TodayTab(), CategoriesTab(), BalanceTab(), ProfileTab()][tab],
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: tab,
-          onDestinationSelected: (i) => setState(() => tab = i),
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.today), label: 'Bugün'),
-            NavigationDestination(
-                icon: Icon(Icons.grid_view), label: 'Kategoriler'),
-            NavigationDestination(icon: Icon(Icons.balance), label: 'Denge'),
-            NavigationDestination(
-                icon: Icon(Icons.person_outline), label: 'Profil'),
-          ],
-        ),
-      ),
+      builder: (context, _) {
+        final pages = [
+          const TodayTab(),
+          const CategoriesTab(),
+          const CalendarTab(),
+          const BalanceTab(),
+          MoreTab(email: auth.email ?? '', onSignOut: auth.signOut),
+        ];
+        return Scaffold(
+          appBar: AppBar(
+            title: tab == 0
+                ? Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.balance,
+                        color: Theme.of(context).colorScheme.primary),
+                    const SizedBox(width: 8),
+                    const Text('Denge'),
+                  ])
+                : Text(titles[tab]),
+            actions: [
+              IconButton(
+                  icon: const Icon(Icons.timer_outlined),
+                  tooltip: 'Odak zamanlayıcı',
+                  onPressed: () => go(context, const FocusScreen())),
+            ],
+          ),
+          drawer: _Menu(onTab: (i) => setState(() => tab = i)),
+          // Sekme değişince içerik yumuşak bir geçişle yenilenir.
+          body: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 280),
+            switchInCurve: Curves.easeOutCubic,
+            transitionBuilder: (child, a) => FadeTransition(
+              opacity: a,
+              child: SlideTransition(
+                  position: Tween(begin: const Offset(0, 0.03), end: Offset.zero)
+                      .animate(a),
+                  child: child),
+            ),
+            child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
+          ),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: tab,
+            onDestinationSelected: (i) => setState(() => tab = i),
+            destinations: const [
+              NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home),
+                  label: 'Bugün'),
+              NavigationDestination(
+                  icon: Icon(Icons.grid_view_outlined),
+                  selectedIcon: Icon(Icons.grid_view_rounded),
+                  label: 'Kategoriler'),
+              NavigationDestination(
+                  icon: Icon(Icons.calendar_month_outlined),
+                  selectedIcon: Icon(Icons.calendar_month),
+                  label: 'Takvim'),
+              NavigationDestination(
+                  icon: Icon(Icons.insights_outlined),
+                  selectedIcon: Icon(Icons.insights),
+                  label: 'Denge'),
+              NavigationDestination(
+                  icon: Icon(Icons.widgets_outlined),
+                  selectedIcon: Icon(Icons.widgets),
+                  label: 'Daha Fazla'),
+            ],
+          ),
+        );
+      },
     );
   }
 }
 
-// ======================= Bugün =======================
-class TodayTab extends StatelessWidget {
-  const TodayTab({super.key});
+/// Soldan açılan yan menü: kategoriler ve araçlar renkli ikonlarla listelenir.
+class _Menu extends StatelessWidget {
+  const _Menu({required this.onTab});
+  final ValueChanged<int> onTab;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final h = DateTime.now().hour;
-    final hello = h < 12 ? 'Günaydın' : (h < 18 ? 'İyi günler' : 'İyi akşamlar');
-    final name = '${store.settings['name'] ?? ''}';
-    final neglected = store.neglected;
-    final tasks = store.todayTasks..sort(taskOrder);
-    final events = store
-        .of('event')
-        .where((e) => e['status'] == 1 && e['date'] == dk(today))
-        .toList();
-    final zikirler = store.of('zikir');
-    final zDone = zikirler
-        .where((z) => store.zikirCount(z['id']) >= (z['target'] as int))
-        .length;
-    final reading = store.of('book').where((b) => b['status'] == 1).toList();
-    final water = store.dayInt(today, 'water'), wGoal = store.geti('waterGoal');
-    final lang = store.dayInt(today, 'lang'), lGoal = store.geti('langGoal');
-    return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(name.isEmpty ? hello : '$hello, $name',
-                  style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-              Text('${gunler[today.weekday - 1]}, ${trDate(today)}'),
+    Widget item(IconData icon, Color color, String title, String sub,
+            VoidCallback onTap) =>
+        ListTile(
+          leading: IconBox(icon, color),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: Text(sub),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () {
+            Navigator.pop(context);
+            onTap();
+          },
+        );
+    return Drawer(
+      child: SafeArea(
+        child: ListView(padding: const EdgeInsets.only(bottom: 16), children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+            child: Row(children: [
+              Icon(Icons.balance, color: cs.primary, size: 30),
+              const SizedBox(width: 10),
+              Text('Denge',
+                  style: Theme.of(context)
+                      .textTheme
+                      .headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w800)),
+              const Spacer(),
+              IconButton(
+                  icon: const Icon(Icons.close),
+                  tooltip: 'Menüyü kapat',
+                  onPressed: () => Navigator.pop(context)),
             ]),
           ),
-          Ring(store.todayProgress),
+          for (final c in store.allCats)
+            item(c.icon, c.color, c.name, c.subtitle,
+                () => openCategory(context, c.id)),
+          const Divider(),
+          item(Icons.timer_outlined, const Color(0xFFE8590C), 'Odak zamanlayıcı',
+              'Süre tut ve kaydet', () => go(context, const FocusScreen())),
+          item(Icons.access_time, const Color(0xFF2E7D6B), 'Namaz vakitleri',
+              '${store.settings['city']}', () => go(context, const PrayerTimesScreen())),
+          item(Icons.calendar_month_outlined, const Color(0xFF1C7ED6), 'Takvim',
+              'Aylık görünüm', () => onTab(2)),
+          item(Icons.insights_outlined, const Color(0xFF5F3DC4), 'Denge puanı',
+              'Haftalık karşılaştırma ve seriler', () => onTab(3)),
+          item(Icons.settings_outlined, const Color(0xFF495057), 'Ayarlar',
+              'Hedefler, şehir, tema', () => onTab(4)),
         ]),
       ),
-      if (neglected.isNotEmpty)
-        Card(
-          margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-          color: cs.tertiaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Bu hafta ihmal ettiklerin',
-                  style: tt.titleMedium?.copyWith(color: cs.onTertiaryContainer)),
-              for (final c in neglected)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(c.icon, color: cs.onTertiaryContainer),
-                  title: Text(c.name),
-                  subtitle: Text('Haftalık puan: %${(store.score(c.id)! * 100).round()}'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => openCategory(context, c.id),
-                ),
-            ]),
-          ),
-        ),
-      Section('Namaz',
-          trailing: Text('${store.prayerCount(today)}/5'),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Wrap(spacing: 8, runSpacing: 4, children: [
-              for (final n in namazlar)
-                FilterChip(
-                  label: Text(n),
-                  selected: store.prayed(today, n),
-                  onSelected: (_) => store.togglePrayer(today, n),
-                ),
-            ]),
-            const SizedBox(height: 8),
-            InkWell(
-              onTap: () => openCategory(context, 'ibadet'),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text(
-                    'Zikir $zDone/${zikirler.length}  •  '
-                    'Kur\'an ${store.dayInt(today, 'quran')}/${store.geti('quranGoal')} sayfa  •  '
-                    'Hadis ${store.hadisToday ? 'okundu' : 'bekliyor'}  ›',
-                    style: TextStyle(color: cs.primary)),
-              ),
-            ),
-          ])),
-      Section('Bugünün görevleri',
-          trailing: Text('${tasks.where((t) => t['status'] == 2).length}/${tasks.length}'),
-          child: Column(children: [
-            if (tasks.isEmpty)
-              const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('Bugün için iş ya da okul görevi yok.')),
-            for (final t in tasks) TaskTile(t, showCat: true),
-          ])),
-      if (events.isNotEmpty)
-        Section('Bugünkü etkinlik',
-            onTap: () => openCategory(context, 'kultur'),
-            child: Column(children: [
-              for (final e in events)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.event_available),
-                  title: Text(e['title']),
-                  subtitle: Text('${e['type'] ?? ''} ${e['place'] ?? ''}'.trim()),
-                ),
-            ])),
-      Section('Su ve yabancı dil',
-          child: Column(children: [
-            Row(children: [
-              const Icon(Icons.water_drop_outlined),
-              const SizedBox(width: 8),
-              Expanded(child: Text('Su: $water / $wGoal bardak')),
-              FilledButton.tonal(
-                  onPressed: () => store.addWater(1), child: const Text('+1')),
-            ]),
-            const SizedBox(height: 6),
-            Bar(water / wGoal, color: catOf('spor').color),
-            const SizedBox(height: 12),
-            Row(children: [
-              const Icon(Icons.translate),
-              const SizedBox(width: 8),
-              Expanded(
-                  child: Text('${store.settings['lang']}: $lang / $lGoal dk')),
-              FilledButton.tonal(
-                  onPressed: () => store.addLang(5), child: const Text('+5 dk')),
-            ]),
-            const SizedBox(height: 6),
-            Bar(lang / lGoal, color: catOf('ogrenme').color),
-          ])),
-      for (final b in reading.take(1))
-        Section('Okuduğun kitap',
-            onTap: () => openCategory(context, 'kultur'),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(b['title'], style: tt.titleSmall),
-              if ((b['pages'] ?? 0) > 0) ...[
-                const SizedBox(height: 6),
-                Bar(b['page'] / b['pages'], color: catOf('kultur').color),
-                Text('Sayfa ${b['page']} / ${b['pages']}'),
-              ],
-            ])),
-    ]);
-  }
-}
-
-// ======================= Kategoriler =======================
-class CategoriesTab extends StatelessWidget {
-  const CategoriesTab({super.key});
-  @override
-  Widget build(BuildContext context) {
-    return GridView.count(
-      crossAxisCount: MediaQuery.of(context).size.width > 700 ? 3 : 2,
-      padding: const EdgeInsets.all(12),
-      childAspectRatio: 0.95,
-      children: [
-        for (final c in categories)
-          Card(
-            clipBehavior: Clip.antiAlias,
-            elevation: 0,
-            color: Color.alphaBlend(c.color.withValues(alpha: 0.14),
-                Theme.of(context).colorScheme.surface),
-            child: InkWell(
-              onTap: () => openCategory(context, c.id),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        Icon(c.icon, color: c.color, size: 30),
-                        const Spacer(),
-                        Ring(store.score(c.id) ?? 0,
-                            size: 46,
-                            color: c.color,
-                            label: store.score(c.id) == null ? '–' : null),
-                      ]),
-                      const Spacer(),
-                      Text(c.name,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                      Text(c.subtitle,
-                          style: Theme.of(context).textTheme.bodySmall),
-                    ]),
-              ),
-            ),
-          ),
-      ],
     );
-  }
-}
-
-// ======================= Denge =======================
-class BalanceTab extends StatelessWidget {
-  const BalanceTab({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    final ws = weekStart(today);
-    final low = store.neglected.map((c) => c.id).toSet();
-    final scored = [
-      for (final c in categories)
-        if (store.score(c.id) != null) store.score(c.id)!
-    ];
-    final avg = scored.isEmpty ? 0.0 : scored.reduce((a, b) => a + b) / scored.length;
-    return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-      Section('Haftalık denge',
-          trailing: Text('${ws.day} ${aylar[ws.month - 1]} haftası'),
-          child: Row(children: [
-            Ring(avg, size: 84),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Text(low.isEmpty
-                  ? 'Bu hafta tüm alanlara dengeli vakit ayırıyorsun.'
-                  : 'Bu hafta en az ilgilendiğin alan: '
-                      '${store.neglected.map((c) => c.name).join(' ve ')}.'),
-            ),
-          ])),
-      Section('Kategori puanları',
-          child: Column(children: [
-            for (final c in categories)
-              InkWell(
-                onTap: () => openCategory(context, c.id),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Column(children: [
-                    Row(children: [
-                      Icon(c.icon, size: 20, color: c.color),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(c.name, style: tt.titleSmall)),
-                      if (low.contains(c.id))
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Icon(Icons.priority_high,
-                              size: 18,
-                              color: Theme.of(context).colorScheme.error),
-                        ),
-                      Text(
-                          store.score(c.id) == null
-                              ? 'Bu hafta görev yok'
-                              : '%${(store.score(c.id)! * 100).round()}',
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                    ]),
-                    const SizedBox(height: 6),
-                    Bar(store.score(c.id) ?? 0, color: c.color),
-                  ]),
-                ),
-              ),
-          ])),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-        child: Text(
-            'Puanlar pazartesiden bugüne kadar olan kayıtlardan hesaplanır. '
-            'Ünlem işareti, %60\'ın altında kalan en düşük iki alanı gösterir.',
-            style: tt.bodySmall),
-      ),
-    ]);
-  }
-}
-
-// ======================= Profil =======================
-class ProfileTab extends StatelessWidget {
-  const ProfileTab({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final name = '${store.settings['name'] ?? ''}';
-    return ListView(children: [
-      const SizedBox(height: 16),
-      CircleAvatar(
-          radius: 40,
-          child: Text(name.isEmpty ? '?' : name[0].toUpperCase(),
-              style: const TextStyle(fontSize: 32))),
-      const SizedBox(height: 8),
-      Text(name.isEmpty ? 'Adını ekle' : name,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleLarge),
-      Text(auth.email ?? '', textAlign: TextAlign.center),
-      const SizedBox(height: 16),
-      ListTile(
-        leading: const Icon(Icons.badge_outlined),
-        title: const Text('Adımı düzenle'),
-        onTap: () async {
-          final r = await showForm(context,
-              title: 'Ad',
-              initial: {'name': name},
-              fields: const [F('name', 'Adın', required: true)]);
-          if (r != null) store.setSetting('name', r['name']);
-        },
-      ),
-      ListTile(
-        leading: const Icon(Icons.flag_outlined),
-        title: const Text('Hedeflerim'),
-        subtitle: Text(
-            'Kur\'an ${store.geti('quranGoal')} sayfa  •  Su ${store.geti('waterGoal')} bardak  •  '
-            'Spor ${store.geti('exerciseGoal')} gün  •  Dil ${store.geti('langGoal')} dk'),
-        onTap: () async {
-          const keys = ['quranGoal', 'waterGoal', 'exerciseGoal', 'cultureGoal', 'langGoal'];
-          final r = await showForm(context,
-              title: 'Hedeflerim',
-              initial: {for (final k in keys) k: store.geti(k)},
-              fields: const [
-                F('quranGoal', 'Kur\'an: günlük sayfa', type: 'int'),
-                F('waterGoal', 'Su: günlük bardak', type: 'int'),
-                F('exerciseGoal', 'Spor: haftada gün', type: 'int'),
-                F('cultureGoal', 'Kültür ve hobi: haftada gün', type: 'int'),
-                F('langGoal', 'Yabancı dil: günlük dakika', type: 'int'),
-              ]);
-          if (r == null) return;
-          store.setSettings({
-            for (final k in keys) k: (r[k] as int) < 1 ? 1 : r[k],
-            'exerciseGoal': (r['exerciseGoal'] as int).clamp(1, 7),
-            'cultureGoal': (r['cultureGoal'] as int).clamp(1, 7),
-          });
-        },
-      ),
-      ListTile(
-        leading: const Icon(Icons.info_outline),
-        title: const Text('Hakkında'),
-        subtitle: const Text('Denge 1.0  •  Flutter ve Firebase ile geliştirildi'),
-      ),
-      const Divider(),
-      ListTile(
-        leading: const Icon(Icons.logout),
-        title: const Text('Çıkış yap'),
-        onTap: auth.signOut,
-      ),
-    ]);
   }
 }

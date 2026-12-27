@@ -65,14 +65,22 @@ class _IbadetScreenState extends State<IbadetScreen> {
                       CheckboxListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        title: Text(n),
+                        title: Row(children: [
+                          Text(n),
+                          const Spacer(),
+                          if (store.prayerTimes[n] != null && selected == today)
+                            Text(store.prayerTimes[n]!,
+                                style: TextStyle(
+                                    fontSize: 13, color: cs.onSurfaceVariant)),
+                        ]),
                         value: store.prayed(selected, n),
                         onChanged: (_) => store.togglePrayer(selected, n),
                       ),
                     const Divider(),
                     Row(children: [
                       Expanded(
-                          child: Text('Kaza borcu: ${store.geti('kaza')} vakit')),
+                          child: Text('Kaza borcu: ${store.geti('kaza')} vakit'
+                              '${store.namazStreak > 0 ? '  •  ${store.namazStreak} gün seri' : ''}')),
                       OutlinedButton(
                         onPressed: store.geti('kaza') == 0
                             ? null
