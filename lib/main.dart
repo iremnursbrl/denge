@@ -618,9 +618,7 @@ class ProfileTab extends StatelessWidget {
       ListTile(
         leading: const Icon(Icons.info_outline),
         title: const Text('Hakkında'),
-        subtitle: Text(firebaseConfigured
-            ? 'Denge 1.0  •  Veriler Firebase üzerinde saklanır'
-            : 'Denge 1.0  •  Demo modu'),
+        subtitle: const Text('Denge 1.0  •  Flutter ve Firebase ile geliştirildi'),
       ),
       const Divider(),
       ListTile(
